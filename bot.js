@@ -150,7 +150,7 @@ globalThis.controller = {
       let c = 1 / speed;
       let adj = 0;
       for (let k = 0; k < 4; k++) if (!passAt(x + [1, -1, 0, 0][k], y + [0, 0, 1, -1][k])) adj++;
-      c += adj * 0.35;
+      c += adj * 0.05;
       costGrid[i] = c;
     }
     objFields = objectives0.map(o => distField(tileOf(o.x), tileOf(o.y)));
