@@ -1,10 +1,10 @@
 # tommy-ridge — battle.training bot
 
 A combined-arms controller for [battle.training](https://battle.training) (Armor, Season 3):
-3 MBTs, clearance-aware distance fields to every objective precomputed at match start,
-concentrated objective play, focus fire with line-of-sight / friendly-fire / ammo
-discipline, halt-to-fire only while the gun is about to be ready, movement during
-reload, artillery dodge, retreat when badly hurt.
+3 MBTs racing the centre objective from tick 0, clearance-aware distance fields
+precomputed at match start, focus fire on heavy units with measured-velocity lead,
+hulls facing the threat (front armour), anti-wedge escape, artillery dodge, and
+hunting missile/artillery carriers instead of sitting under their lock.
 
 Bot page: https://battle.training/bots/tommy-ridge
 
