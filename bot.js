@@ -53,7 +53,7 @@ function distField(gx, gy) {
 function fieldWaypoint(u, field, goal) {
   let cx = tileOf(u.x), cy = tileOf(u.y);
   if (!passAt(cx, cy) || !isFinite(field[cy * W + cx])) return goal;
-  for (let step = 0; step < 6; step++) {
+  for (let step = 0; step < 10; step++) {
     let best = field[cy * W + cx], bx = cx, by = cy;
     for (let k = 0; k < 4; k++) {
       const nx = cx + [1, -1, 0, 0][k], ny = cy + [0, 0, 1, -1][k];
@@ -150,7 +150,7 @@ globalThis.controller = {
       let c = 1 / speed;
       let adj = 0;
       for (let k = 0; k < 4; k++) if (!passAt(x + [1, -1, 0, 0][k], y + [0, 0, 1, -1][k])) adj++;
-      c += adj * 1.2;
+      c += adj * 0.35;
       costGrid[i] = c;
     }
     objFields = objectives0.map(o => distField(tileOf(o.x), tileOf(o.y)));
