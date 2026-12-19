@@ -1,9 +1,10 @@
 # tommy-ridge — battle.training bot
 
 A combined-arms controller for [battle.training](https://battle.training) (Armor, Season 3):
-2 MBT + drone spotter + scout, BFS pathfinding over passable terrain, focus fire on the
-weakest visible enemy, contact memory, objective split, halt-to-fire for MBTs,
-artillery dodge, retreat when badly hurt.
+3 MBTs, clearance-aware distance fields to every objective precomputed at match start,
+concentrated objective play, focus fire with line-of-sight / friendly-fire / ammo
+discipline, halt-to-fire only while the gun is about to be ready, movement during
+reload, artillery dodge, retreat when badly hurt.
 
 Bot page: https://battle.training/bots/tommy-ridge
 
