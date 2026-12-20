@@ -1,16 +1,12 @@
-// tommy-ridge v9: combined-arms controller for battle.training (Armor, Season 3)
-// Original controller. v9 changes from v8:
-//  - anti-kite search: when an enemy drone spots us but no ground hull has
-//    shown for 180+ ticks, all three MBTs sweep lanes toward the enemy spawn
-//    (forest-cover routing) to run down unseen missile/artillery carriers
-//    instead of sitting under their lock; 2-missile+2-drone comps were all
-//    losses in ranked. Local vs a strengthened missile-comp sparring bot:
-//    nature ~40-50%, city ~85-92%, bridge ~78-79% (v8: 13/13/27%).
-//  - per-hull target selection by priority/hp/range/LOS (squad focus bonus),
-//    so a hull shoots what it can actually hit through city streets.
-//  - reload kite: MBTs back up slowly with front armour to the threat while
-//    reloading instead of sitting still. Self-play vs v8: nature 60-70%,
-//    city 62-68%, bridge 52-55%; house styles 96.7-97.8%.
+// tommy-ridge v10: combined-arms controller for battle.training (Armor, Season 3)
+// Original controller. v10 changes from v9 (from v9's 12 ranked sets, 6-4-2):
+//  - centre push: when the centre is theirs and we are outside it, MBTs drive
+//    onto the point instead of band-fighting at range (city mirror losses had
+//    near-zero objective score). Self-play vs v9 ~51-53% over 360 games.
+//  - anti-kite sweep also triggers when missile/artillery carriers are unseen
+//    and only scout/drone escorts show (baon-tank 2-missile loss); it does NOT
+//    trigger against a visible MBT escort, which local tests showed punishes
+//    the sweep. Vs local missile-comp sparring: no regression vs v9.
 // Earlier: race the centre, focus heavy units, fire on squad-spotted contacts
 // to full range, hulls face the threat, anti-wedge escape, draft stays 3 MBT
 // (AA drafts collapse vs mainstream 3 MBT in local tests).
@@ -20,7 +16,7 @@ let centreIdx = 0, flankIdx = [];
 let memory = new Map();      // contact id -> last seen contact + tick
 let unitState = new Map();   // id -> movement/escape bookkeeping
 let seenKinds = new Set();   // enemy kinds spotted this game
-let lastGroundTick = -9999, lastDroneTick = -9999;
+let lastGroundTick = -9999, lastDroneTick = -9999, lastKiteTick = -9999, lastHeavyTick = -9999;
 let searchPts = [], searchFields = [];
 
 function dist(ax, ay, bx, by) { return Math.hypot(bx - ax, by - ay); }
@@ -171,7 +167,7 @@ globalThis.controller = {
     enemySpawnPt = [esp[0] * FP + FP / 2, esp[1] * FP + FP / 2];
     spawnField = distField(sp[0], sp[1]);
     memory = new Map(); unitState = new Map(); seenKinds = new Set();
-    lastGroundTick = -9999; lastDroneTick = -9999;
+    lastGroundTick = -9999; lastDroneTick = -9999; lastKiteTick = -9999; lastHeavyTick = -9999;
     // search lanes for hunting unseen missile/artillery carriers: two points
     // flanking the enemy spawn, pulled slightly toward the centre
     {
@@ -195,6 +191,8 @@ globalThis.controller = {
   tick(o) {
     for (const c of o.contacts) {
       if (c.kind === "drone") lastDroneTick = o.tick; else lastGroundTick = o.tick;
+      if (c.kind === "missile" || c.kind === "artillery") lastKiteTick = o.tick;
+      if (["mbt","apc","missile","artillery"].includes(c.kind)) lastHeavyTick = o.tick;
       const prev = memory.get(c.id);
       let vx = 0, vy = 0;
       if (prev && o.tick > prev.seen && o.tick - prev.seen <= 5) {
@@ -241,6 +239,7 @@ globalThis.controller = {
     // drone spotting us while no ground hull has shown for a while => the
     // carriers are kiting unseen (missile/artillery comp); go find them
     const kiteSuspect = o.tick > 520 && o.tick - lastDroneTick < 250 && o.tick - lastGroundTick > 180;
+    const kiteUnseen = enemyHasKite && o.tick > 500 && o.tick - lastKiteTick > 160 && o.tick - lastHeavyTick > 160;
     const scoreLead = o.score[side] - o.score[1 - side];
     const ticksLeft = (rules.maxTicks ?? 4800) - o.tick;
     const lateGame = ticksLeft < 900;
@@ -347,6 +346,8 @@ globalThis.controller = {
             else faceToward(order, u, prey.x, prey.y, spec);
           }
         } else if (target && tD <= gun.maxRange * 1.05 && target.kind !== "drone" &&
+                   !(kiteUnseen && u.kind === "mbt" && mbtRole < 2 && target.kind !== "missile" && target.kind !== "artillery") &&
+                   !(u.kind === "mbt" && centreTheirs && centre && dist(u.x, u.y, centreGoal[0], centreGoal[1]) > centre.radius * 1.25 && hpFrac > 0.35 && tD > 13 * FP) &&
                    !(u.kind === "mbt" && target.kind === "scout" && centre && !centreOurs && o.tick < 750 &&
                      dist(u.x, u.y, centreGoal[0], centreGoal[1]) > centre.radius * 0.9)) {
           // combat: keep a band, halt to fire, hull toward the threat
@@ -386,7 +387,7 @@ globalThis.controller = {
             // run down the missile/artillery carrier instead of sitting under its lock
             goal = [huntMem.x, huntMem.y]; field = null; ob = null;
           }
-          else if (u.kind === "mbt" && (kiteSuspect || (enemyHasKite && !focus && o.tick > 520))) {
+          else if (u.kind === "mbt" && (kiteSuspect || kiteUnseen || (enemyHasKite && !focus && o.tick > 520))) {
             // carriers unseen: sweep two lanes toward the enemy spawn while
             // the third MBT holds the centre (drones cannot contest it)
             const lane = mbtRole % 2;
