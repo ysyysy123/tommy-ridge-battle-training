@@ -1,18 +1,27 @@
-// tommy-ridge v3: combined-arms controller for battle.training (Armor, Season 3)
-// Original controller. Changes from v2 after scrimmage losses to 1400+ bots:
-//  - draft stays 3 MBT (local tests: scout/APC variants lose the head-on fight)
-//  - race the centre (weight 4) from tick 0 instead of taking a flank first
-//  - focus fire on heavy units (missile/artillery/MBT), not the weakest scout
-//  - MBTs fire on squad-spotted contacts out to full 30-tile range
-//  - scouts hunt drones / missile carriers / artillery (anti-kite)
-//  - hulls face the threat (front armour), no reload strafe exposing the side
-//  - anti-wedge escape when a hull makes no progress, friendly separation always
+// tommy-ridge v9: combined-arms controller for battle.training (Armor, Season 3)
+// Original controller. v9 changes from v8:
+//  - anti-kite search: when an enemy drone spots us but no ground hull has
+//    shown for 180+ ticks, all three MBTs sweep lanes toward the enemy spawn
+//    (forest-cover routing) to run down unseen missile/artillery carriers
+//    instead of sitting under their lock; 2-missile+2-drone comps were all
+//    losses in ranked. Local vs a strengthened missile-comp sparring bot:
+//    nature ~40-50%, city ~85-92%, bridge ~78-79% (v8: 13/13/27%).
+//  - per-hull target selection by priority/hp/range/LOS (squad focus bonus),
+//    so a hull shoots what it can actually hit through city streets.
+//  - reload kite: MBTs back up slowly with front armour to the threat while
+//    reloading instead of sitting still. Self-play vs v8: nature 60-70%,
+//    city 62-68%, bridge 52-55%; house styles 96.7-97.8%.
+// Earlier: race the centre, focus heavy units, fire on squad-spotted contacts
+// to full range, hulls face the threat, anti-wedge escape, draft stays 3 MBT
+// (AA drafts collapse vs mainstream 3 MBT in local tests).
 const FP = 65536, FULL = 4096;
 let rules, map, side, W, H, passGrid, costGrid, objFields, spawnField, spawnPt, enemySpawnPt, objectives0;
 let centreIdx = 0, flankIdx = [];
 let memory = new Map();      // contact id -> last seen contact + tick
 let unitState = new Map();   // id -> movement/escape bookkeeping
 let seenKinds = new Set();   // enemy kinds spotted this game
+let lastGroundTick = -9999, lastDroneTick = -9999;
+let searchPts = [], searchFields = [];
 
 function dist(ax, ay, bx, by) { return Math.hypot(bx - ax, by - ay); }
 function angleTo(ax, ay, bx, by) { return Math.round((Math.atan2(by - ay, bx - ax) / (2 * Math.PI)) * FULL) & (FULL - 1); }
@@ -24,7 +33,7 @@ function heightAt(tx, ty) { return (tx >= 0 && ty >= 0 && tx < W && ty < H) ? ma
 
 // Dijkstra distance field from a goal tile; cost penalises slow terrain and tiles
 // hugging impassable terrain (hulls have radius, corners trap them).
-function distField(gx, gy) {
+function distField(gx, gy, costs) {
   const d = new Float64Array(W * H).fill(Infinity);
   if (!passAt(gx, gy)) {
     let found = false;
@@ -42,7 +51,7 @@ function distField(gx, gy) {
     for (let k = 0; k < 4; k++) {
       const nx = cx + [1, -1, 0, 0][k], ny = cy + [0, 0, 1, -1][k];
       if (!passAt(nx, ny)) continue;
-      const n = ny * W + nx, nd = cd + costGrid[n];
+      const n = ny * W + nx, nd = cd + (costs || costGrid)[n];
       if (nd < d[n]) { d[n] = nd; push(n); }
     }
   }
@@ -162,9 +171,30 @@ globalThis.controller = {
     enemySpawnPt = [esp[0] * FP + FP / 2, esp[1] * FP + FP / 2];
     spawnField = distField(sp[0], sp[1]);
     memory = new Map(); unitState = new Map(); seenKinds = new Set();
+    lastGroundTick = -9999; lastDroneTick = -9999;
+    // search lanes for hunting unseen missile/artillery carriers: two points
+    // flanking the enemy spawn, pulled slightly toward the centre
+    {
+      const cx = objectives0[centreIdx] ? objectives0[centreIdx].x : (W * FP) / 2;
+      const cy = objectives0[centreIdx] ? objectives0[centreIdx].y : (H * FP) / 2;
+      let ax = enemySpawnPt[0] - cx, ay = enemySpawnPt[1] - cy;
+      const alen = Math.hypot(ax, ay) || 1; ax /= alen; ay /= alen;
+      searchPts = [1, -1].map(sgn => [
+        enemySpawnPt[0] - ax * 8 * FP + (-ay) * sgn * 15 * FP,
+        enemySpawnPt[1] - ay * 8 * FP + (ax) * sgn * 15 * FP,
+      ]);
+      searchFields = searchPts.map(pt => distField(tileOf(pt[0]), tileOf(pt[1])));
+      searchFields.push(distField(tileOf(enemySpawnPt[0]), tileOf(enemySpawnPt[1])));
+      const coverCosts = new Float32Array(W * H);
+      for (let i = 0; i < W * H; i++)
+        coverCosts[i] = costGrid[i] === Infinity ? Infinity : costGrid[i] * (map.terrain[i] === 1 ? 0.3 : 1.6);
+      searchFields = searchPts.map(pt => distField(tileOf(pt[0]), tileOf(pt[1]), coverCosts));
+      searchFields.push(distField(tileOf(enemySpawnPt[0]), tileOf(enemySpawnPt[1]), coverCosts));
+    }
   },
   tick(o) {
     for (const c of o.contacts) {
+      if (c.kind === "drone") lastDroneTick = o.tick; else lastGroundTick = o.tick;
       const prev = memory.get(c.id);
       let vx = 0, vy = 0;
       if (prev && o.tick > prev.seen && o.tick - prev.seen <= 5) {
@@ -208,6 +238,9 @@ globalThis.controller = {
       }
     }
     const enemyHasKite = seenKinds.has("missile") || seenKinds.has("artillery");
+    // drone spotting us while no ground hull has shown for a while => the
+    // carriers are kiting unseen (missile/artillery comp); go find them
+    const kiteSuspect = o.tick > 520 && o.tick - lastDroneTick < 250 && o.tick - lastGroundTick > 180;
     const scoreLead = o.score[side] - o.score[1 - side];
     const ticksLeft = (rules.maxTicks ?? 4800) - o.tick;
     const lateGame = ticksLeft < 900;
@@ -235,10 +268,22 @@ globalThis.controller = {
       const gun = spec.gun;
       const canHit = c => c && gun && gun.mode === "direct" && !(u.kind === "mbt" && c.kind === "drone");
       if (isScout && nearDrone && nearDroneD <= gun.maxRange * 1.15) target = nearDrone;      // AA first
-      else if (canHit(focus) && dist(u.x, u.y, focus.x, focus.y) <= gun.maxRange) target = focus;
-      else if (canHit(near) && nearD <= gun.maxRange) target = near;
-      else if (canHit(focus) && dist(u.x, u.y, focus.x, focus.y) <= gun.maxRange * 1.12) target = focus;
-      else if (isScout && nearDrone) target = nearDrone;
+      else if (gun && gun.mode === "direct") {
+        // best hittable contact for THIS hull: priority, hp, range, LOS;
+        // squad focus gets a bonus so fire still concentrates
+        let bestS = Infinity;
+        for (const c of o.contacts) {
+          if (!canHit(c)) continue;
+          const d = dist(u.x, u.y, c.x, c.y);
+          if (d > gun.maxRange * 1.12) continue;
+          let sc = (KIND_PRIORITY[c.kind] ?? 0.6) * 1.6 + (c.hpFrac / FP) * 0.7 + (d / FP) * 0.012;
+          if (focus && c.id === focus.id) sc -= 0.35;
+          if (d > gun.maxRange) sc += 0.8;
+          else if (!losClear(u, c.x, c.y)) sc += 0.9;
+          if (sc < bestS) { bestS = sc; target = c; }
+        }
+        if (!target && isScout && nearDrone) target = nearDrone;
+      }
       const tD = target ? dist(u.x, u.y, target.x, target.y) : Infinity;
       let dodge = null;
       for (const inc of o.incoming || [])
@@ -305,7 +350,7 @@ globalThis.controller = {
                    !(u.kind === "mbt" && target.kind === "scout" && centre && !centreOurs && o.tick < 750 &&
                      dist(u.x, u.y, centreGoal[0], centreGoal[1]) > centre.radius * 0.9)) {
           // combat: keep a band, halt to fire, hull toward the threat
-          const band = u.kind === "mbt" ? [target.kind === "scout" ? 0 : 13, 24] : isScout ? [10, 16] : [8, 12];
+          const band = u.kind === "mbt" ? [(target.kind === "scout" || target.kind === "missile" || target.kind === "artillery") ? 0 : 10, (target.kind === "missile" || target.kind === "artillery") ? 11 : 20] : isScout ? [10, 16] : [8, 12];
           const gunReadySoon = u.reload <= 14;
           if (tD < band[0] * FP && !(centre && dist(u.x, u.y, centreGoal[0], centreGoal[1]) <= centre.radius * 1.7 && !centreOurs)) {
             const away = angleTo(target.x, target.y, u.x, u.y);
@@ -325,13 +370,37 @@ globalThis.controller = {
             else faceToward(order, u, target.x, target.y, spec);
           } else if (u.reload > 8) {
             faceToward(order, u, target.x, target.y, spec);
+            // reload kite: back up slowly, front armour to the threat,
+            // instead of sitting still as a target (not off the centre)
+            if (u.kind === "mbt" && u.reload > 26 && target.kind === "mbt" &&
+                !(centre && centreOurs && dist(u.x, u.y, centreGoal[0], centreGoal[1]) <= centre.radius * 1.15)) {
+              const bx = u.x - Math.cos((u.heading / FULL) * 2 * Math.PI) * 4 * FP;
+              const by = u.y - Math.sin((u.heading / FULL) * 2 * Math.PI) * 4 * FP;
+              if (passAt(tileOf(bx), tileOf(by))) { order.throttle = -Math.round(FP * 0.55); st.wantMove = true; }
+            }
           }
         } else {
           // objective play
           let goal = centreGoal, field = centreField, ob = centre;
-          if (u.kind === "mbt" && huntMem && mbtRole < 2 && o.tick > 800 && (centreOurs || scoreLead > 1200)) {
+          if (u.kind === "mbt" && huntMem && mbtRole < 2 && o.tick > 500) {
             // run down the missile/artillery carrier instead of sitting under its lock
             goal = [huntMem.x, huntMem.y]; field = null; ob = null;
+          }
+          else if (u.kind === "mbt" && (kiteSuspect || (enemyHasKite && !focus && o.tick > 520))) {
+            // carriers unseen: sweep two lanes toward the enemy spawn while
+            // the third MBT holds the centre (drones cannot contest it)
+            const lane = mbtRole % 2;
+            if (st.sweepStage === undefined) st.sweepStage = 0;
+            const stages = mbtRole === 2 ? [[enemySpawnPt, searchFields[2]],[searchPts[0], searchFields[0]],[searchPts[1], searchFields[1]],[enemySpawnPt, searchFields[2]]] : [[searchPts[lane], searchFields[lane]],
+                            [enemySpawnPt, searchFields[2]],
+                            [searchPts[1 - lane], searchFields[1 - lane]],
+                            [enemySpawnPt, searchFields[2]]];
+            let stage = stages[Math.min(st.sweepStage, stages.length - 1)];
+            if (dist(u.x, u.y, stage[0][0], stage[0][1]) < 8 * FP) {
+              st.sweepStage = (st.sweepStage + 1) % stages.length;
+              stage = stages[st.sweepStage];
+            }
+            goal = stage[0]; field = stage[1]; ob = null;
           }
           if (isScout && scoutRole === 1 && centreOurs && flankGoal && !enemyHasKite && o.tick > 650) {
             goal = flankGoal; field = flankField; ob = flankOb;      // spare scout takes a flank
@@ -404,7 +473,7 @@ globalThis.controller = {
         const ly = Math.round(target.y + tvy * flight);
         order.aimAt = [lx, ly];
         const aimed = Math.abs(angDiff(u.turret, angleTo(u.x, u.y, lx, ly))) <= gun.aimTolerance;
-        const slowEnough = Math.abs(u.speed) <= spec.maxSpeed * (u.kind === "mbt" ? 0.12 : 0.55);
+        const slowEnough = Math.abs(u.speed) <= spec.maxSpeed * (u.kind === "mbt" ? ((target.kind === "missile" || target.kind === "artillery") ? 0.7 : 0.4) : 0.55);
         const ammoOk = u.ammo !== 0 && !(u.kind === "mbt" && u.ammo > 0 && u.ammo <= 3 && tD > 22 * FP);
         // don't waste MBT shells on scouts at long range unless it kills
         const worthIt = !(u.kind === "mbt" && target.kind === "scout" && tD > 14 * FP && target.hpFrac > FP * 0.35 && Math.abs(target.speed) > 6000);
