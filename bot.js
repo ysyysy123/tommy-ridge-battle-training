@@ -1,10 +1,10 @@
-// tommy-ridge v15: map-dependent draft (Armor s3), original controller.
+// tommy-ridge v16: map-dependent draft (Armor s3), original controller.
 // Nature (70%): 2 drone + 2 missile (the 1700+ ladder meta, 26/35 sampled
 // at 1700-1899, 30/31 at >=1900). City/bridge: 3 MBT (v9 logic), where
 // carriers get run down in streets/gorge. Drones orbit close (12 tiles,
 // 24 vs AA scouts) to keep missile locks fed through forest; carriers
-// fight at 27-32 tiles, contest the centre whenever the enemy scores on
-// it, and shoot enemy spotter drones first in missile mirrors.
+// fight at 27-32 tiles, contest the centre against non-missile caps, and
+// shoot enemy spotter drones first in missile mirrors.
 let impl = null;
 const makeMbt = () => {
 const FP = 65536, FULL = 4096;
@@ -735,7 +735,7 @@ return {
           const enemyOnCentre = centre && foeGround.some(f => dist(f.x, f.y, centreGoal[0], centreGoal[1]) <= centre.radius * 1.1);
           const enemyNearCentre = foeGround.some(f => dist(f.x, f.y, centreGoal[0], centreGoal[1]) < 26 * FP);
           const enemyMbtsNearCentre = centre ? foeGround.filter(f => f.kind === "mbt" && dist(f.x, f.y, centreGoal[0], centreGoal[1]) < 30 * FP).length : 0;
-          const contestCentre = centre && enemyOnCentre && o.tick > 600 && role === 0 && u.hp > 45;
+          const contestCentre = centre && enemyOnCentre && o.tick > 600 && role === 0 && u.hp > 45 && !seenKinds.has("missile");
           const capCentre = centre && o.tick > 430 && role === 0 && (contestCentre || !foeGround.some(f => dist(f.x, f.y, centreGoal[0], centreGoal[1]) < 34 * FP));
           if (leadSafe) {
             if (dist(u.x, u.y, spawnPt[0], spawnPt[1]) > 6 * FP) { drive(order, u, spawnPt, spec, 1, spawnField); st.wantMove = true; }
