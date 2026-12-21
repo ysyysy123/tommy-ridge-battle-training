@@ -1,10 +1,12 @@
 # tommy-ridge — battle.training bot
 
-A combined-arms controller for [battle.training](https://battle.training) (Armor, Season 3):
-3 MBTs racing the centre objective from tick 0, clearance-aware distance fields
-precomputed at match start, focus fire on heavy units with measured-velocity lead,
-hulls facing the threat (front armour), anti-wedge escape, artillery dodge, and
-hunting missile/artillery carriers instead of sitting under their lock.
+A combined-arms controller for [battle.training](https://battle.training) (Armor, Season 3)
+with a map-dependent draft: on nature maps 2 drones + 2 missile carriers (drones
+orbit close to feed missile locks through forest, carriers fight at 27-32 tiles,
+kite anything closing, focus one target, contest the centre against light caps);
+on city/bridge maps 3 MBTs racing the centre objective, clearance-aware distance
+fields precomputed at match start, focus fire on heavy units with measured-velocity
+lead, hulls facing the threat (front armour), and anti-wedge escape.
 
 Bot page: https://battle.training/bots/tommy-ridge
 
