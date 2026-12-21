@@ -1,10 +1,10 @@
-// tommy-ridge v14: map-dependent draft (Armor s3), original controller.
+// tommy-ridge v15: map-dependent draft (Armor s3), original controller.
 // Nature (70%): 2 drone + 2 missile (the 1700+ ladder meta, 26/35 sampled
 // at 1700-1899, 30/31 at >=1900). City/bridge: 3 MBT (v9 logic), where
 // carriers get run down in streets/gorge. Drones orbit close (12 tiles,
 // 24 vs AA scouts) to keep missile locks fed through forest; carriers
-// fight at 27-32 tiles so locks complete, and contest the centre point
-// whenever the enemy is scoring on it (points denial beats kiting).
+// fight at 27-32 tiles, contest the centre whenever the enemy scores on
+// it, and shoot enemy spotter drones first in missile mirrors.
 let impl = null;
 const makeMbt = () => {
 const FP = 65536, FULL = 4096;
@@ -583,7 +583,7 @@ function drive(order, u, goal, spec, speedFrac, field) {
   const base = speedFrac === undefined ? 1 : speedFrac;
   order.throttle = Math.round(FP * base * (Math.abs(signed) > 800 ? 0.15 : Math.abs(signed) > 400 ? 0.5 : Math.abs(signed) > 200 ? 0.8 : 1));
 }
-const PRIO = { missile: 0, artillery: 0.1, scout: 0.05, mbt: 0.55, apc: 0.7, engineer: 0.8, drone: 1.6 };
+const PRIO = { missile: 0, artillery: 0.1, scout: 0.05, mbt: 0.55, apc: 0.7, engineer: 0.8, drone: 0.2 };
 const estDmg = kind => kind === "drone" ? 140 : kind === "mbt" ? 55 : 63;
 
 return {
@@ -657,7 +657,7 @@ return {
       let s = (PRIO[c.kind] ?? 0.6) * 2 + (c.hpFrac / FP) * 0.8;
       if (c.id === focusId) s -= 0.5;
       if (centre && c.kind !== "drone" && dist(c.x, c.y, centreGoal[0], centreGoal[1]) <= centre.radius * 1.2) s -= 0.7;
-      if (c.kind === "drone" && foeGround.length) s += 3;
+      if (c.kind === "drone" && foeGround.length && !seenKinds.has("missile")) s += 3;
       if (s < focusScore) { focusScore = s; focus = c; }
     }
     if (focus) focusId = focus.id;
